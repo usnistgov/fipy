@@ -18,7 +18,52 @@ class MatplotlibSparseMatrixViewer(object):
 
     .. _Matplotlib: http://matplotlib.sourceforge.net/
     """
-    def __init__(self, title="Sparsity"):
+    def __init__(self, title="Sparsity", fig=None, axes=None):
+        """Create a sparse matrix viewer.
+
+        The viewer can occupy a dedicated axes in an existing figure
+        without removing other plots, including on redraw (issue #1140).
+
+        >>> from fipy import Grid1D, serialComm
+        >>> from fipy.matrices.scipyMatrix import _ScipyMeshMatrix
+        >>> from matplotlib import pyplot
+        >>> mesh = Grid1D(nx=2, communicator=serialComm)
+        >>> matrix = _ScipyMeshMatrix(mesh=mesh)
+        >>> matrix.putDiagonal(numerix.array([1., -2.]))
+        >>> rhs = numerix.array([1., -1.])
+        >>> fig, (left, right) = pyplot.subplots(1, 2)
+        >>> line, = left.plot([0, 1], [0, 1])
+        >>> viewer = MatplotlibSparseMatrixViewer(axes=right)
+        >>> viewer.plot(matrix, rhs, log=False)
+        >>> print(viewer.fig is fig and line in left.lines)
+        True
+        >>> print(len(right.child_axes))
+        3
+        >>> viewer.plot(matrix, rhs, log=False)
+        >>> print(len(right.child_axes) == 3 and line in left.lines)
+        True
+        >>> pyplot.close(fig)
+
+        A bare figure can also be supplied explicitly.
+
+        >>> fig = pyplot.figure()
+        >>> viewer = MatplotlibSparseMatrixViewer(fig=fig)
+        >>> viewer.plot(matrix, rhs, log=False)
+        >>> print(viewer.fig is fig)
+        True
+        >>> pyplot.close(fig)
+
+        Parameters
+        ----------
+        title : str, optional
+            Title displayed above the matrix.
+        fig : ~matplotlib.figure.Figure, optional
+            Figure in which to create a dedicated plotting region. If the
+            figure already contains other plots, use axes instead.
+        axes : ~matplotlib.axes.Axes, optional
+            Dedicated axes whose bounds contain the matrix, colorbar and
+            right-hand-side vector. The figure is inferred from axes.
+        """
         self.title = title
 
         self.L_width = 0.8
@@ -32,8 +77,26 @@ class MatplotlibSparseMatrixViewer(object):
 
         pyplot.ion()
 
-        fig = pyplot.figure(figsize=pyplot.figaspect(1. / self.aspect))
-        self.id = fig.number
+        if fig is not None and axes is not None:
+            raise ValueError("Specify either fig or axes, not both")
+
+        if axes is not None:
+            fig = axes.get_figure()
+        elif fig is not None:
+            axes = fig.add_axes([0., 0., 1., 1.])
+        else:
+            fig = pyplot.figure(figsize=pyplot.figaspect(1. / self.aspect))
+
+        self.fig = fig
+        self.axes = axes
+        self.id = getattr(fig, "number", None)
+        self._plotAxes = ()
+        if axes is not None:
+            axes.set_axis_off()
+            self._titleArtist = axes.text(0.5, 0.95, self.title,
+                                          transform=axes.transAxes,
+                                          ha="center", va="center",
+                                          fontsize=14)
 
     def plot(self, matrix, RHSvector, log='auto'):
         import tempfile
@@ -48,9 +111,12 @@ class MatplotlibSparseMatrixViewer(object):
             print("b:", RHSvector)
 
         (f, mtxName) = tempfile.mkstemp(suffix='.mtx')
-        matrix.exportMmf(mtxName)
-        mtx = mmio.mmread(mtxName)
-        os.remove(mtxName)
+        os.close(f)
+        try:
+            matrix.exportMmf(mtxName)
+            mtx = mmio.mmread(mtxName)
+        finally:
+            os.remove(mtxName)
 
         pyplot.ion()
 
@@ -125,8 +191,11 @@ class MatplotlibSparseMatrixViewer(object):
 
         pyplot.ioff()
 
-        fig = pyplot.figure(self.id)
-        fig.clf()
+        fig = self.fig
+        for ax in self._plotAxes:
+            ax.remove()
+
+        addAxes = fig.add_axes if self.axes is None else self.axes.inset_axes
 
         usetex = rcParams['text.usetex']
         rcParams['text.usetex'] = False
@@ -136,15 +205,15 @@ class MatplotlibSparseMatrixViewer(object):
         norm = Normalize(vmin=-zRange, vmax=zRange)
 
         x0 = self.margin
-        L_ax = fig.add_axes([x0 / self.aspect, self.margin, self.L_width / self.aspect, self.L_width])
+        L_ax = addAxes([x0 / self.aspect, self.margin, self.L_width / self.aspect, self.L_width])
         L_ax.text(0.5, -0.1, "L",
                   transform=L_ax.transAxes, horizontalalignment='center', verticalalignment='baseline')
 
         x0 += self.L_width + self.buffer
-        c_ax = fig.add_axes([x0 / self.aspect, self.margin, self.c_width / self.aspect, self.L_width])
+        c_ax = addAxes([x0 / self.aspect, self.margin, self.c_width / self.aspect, self.L_width])
 
         x0 += self.c_width + self.buffer
-        b_ax = fig.add_axes([x0 / self.aspect, self.margin, self.b_width / self.aspect, self.L_width],
+        b_ax = addAxes([x0 / self.aspect, self.margin, self.b_width / self.aspect, self.L_width],
                             sharey=L_ax)
         b_ax.text(0.5, -0.1, "b",
                   transform=b_ax.transAxes, horizontalalignment='center', verticalalignment='baseline')
@@ -181,8 +250,12 @@ class MatplotlibSparseMatrixViewer(object):
         b_ax.set_xlim(xmin=-0.5, xmax=0.5)
         b_ax.set_ylim(ymax=-0.5, ymin=N-0.5)
 
-        fig.suptitle(self.title, x=0.5, y=0.95, fontsize=14)
+        self._plotAxes = (L_ax, c_ax, b_ax)
+        if self.axes is None:
+            fig.suptitle(self.title, x=0.5, y=0.95, fontsize=14)
+        else:
+            self._titleArtist.set_text(self.title)
 
-        pyplot.draw()
+        fig.canvas.draw_idle()
 
         rcParams['text.usetex'] = usetex

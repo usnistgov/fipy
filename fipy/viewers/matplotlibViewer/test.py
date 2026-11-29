@@ -17,6 +17,7 @@ def _suite():
         'matplotlib2DGridContourViewer',
         'matplotlibStreamViewer',
         'matplotlibVectorViewer',
+        'matplotlibSparseMatrixViewer',
         ), base = __name__)
 
 if __name__ == '__main__':
