@@ -157,6 +157,48 @@ class _AbstractConvectionTerm(FaceTerm):
         >>> error = float(max(abs(solution_at_scale_1 - solution_at_scale_2)))
         >>> print(error)
         0.0
+
+        Issue #914: zero diffusion and zero convection must not evaluate
+        a zero denominator. The stencil must also remain dependent on
+        the face coefficients after construction.
+
+        >>> from fipy import FaceVariable, PowerLawConvectionTerm, serialComm
+        >>> mesh = Grid1D(nx=3, communicator=serialComm)
+        >>> v = CellVariable(mesh=mesh)
+        >>> velocity = FaceVariable(mesh=mesh, rank=1,
+        ...                         value=((0., 1., -1., 0.),))
+        >>> diffusion = FaceVariable(mesh=mesh, value=(0., 0., 0., 1.))
+        >>> term = PowerLawConvectionTerm(velocity)
+        >>> alpha = term._getWeight(v, diffusionGeomCoeff=(-diffusion,)
+        ...                         )['implicit']['cell 1 diag']
+        >>> with numerix.errstate(divide='raise', invalid='raise'):
+        ...     print(numerix.allclose(alpha, (0.5, 1., 0., 0.5)))
+        True
+        >>> velocity.setValue(((0., -1., 1., 0.),))
+        >>> with numerix.errstate(divide='raise', invalid='raise'):
+        ...     print(numerix.allclose(alpha, (0.5, 0., 1., 0.5)))
+        True
+        >>> velocity.setValue(((0., -1e-310, 1e-310, 0.),))
+        >>> with numerix.errstate(divide='raise', invalid='raise'):
+        ...     print(numerix.allclose(alpha, (0.5, 0., 1., 0.5)))
+        True
+        >>> velocity.setValue(((0., -1., 1., 0.),))
+        >>> diffusion.setValue(1.)
+        >>> print(numerix.allclose(alpha, (0.5, 0.40951, 0.59049, 0.5)))
+        True
+
+        The replacement denominator must retain physical units.
+
+        >>> diffusion = FaceVariable(mesh=mesh, unit="m**2/s",
+        ...                          value=(0., 1., 0., 1.))
+        >>> velocity = FaceVariable(mesh=mesh, rank=1, unit="m**2/s",
+        ...                         value=((0., 1., -1., 0.),))
+        >>> term = PowerLawConvectionTerm(velocity)
+        >>> alpha = term._getWeight(v, diffusionGeomCoeff=(-diffusion,)
+        ...                         )['implicit']['cell 1 diag']
+        >>> with numerix.errstate(divide='raise', invalid='raise'):
+        ...     print(numerix.allclose(alpha, (0.5, 0.59049, 0., 0.5)))
+        True
         """
 
         if self.stencil is None:
@@ -173,8 +215,14 @@ class _AbstractConvectionTerm(FaceTerm):
                 peclet = pecletLarge
             else:
                 diffCoeff = diffusionGeomCoeff[0]
-                diffCoeff = diffCoeff - (diffCoeff == 0) * geomCoeff / pecletLarge
-                peclet = -geomCoeff / diffCoeff
+                zeroDiffusion = diffCoeff == 0
+                # Use a nonzero denominator for zero-diffusion faces.
+                # A purely convective face has the upwind limit, whereas
+                # a face with neither convection nor diffusion has P = 0.
+                unitAsOne = getattr(diffCoeff, "_unitAsOne", 1.)
+                peclet = (-geomCoeff * (1 - zeroDiffusion)
+                          / (diffCoeff + zeroDiffusion * unitAsOne)
+                          + pecletLarge * zeroDiffusion * (geomCoeff != 0))
 
             alpha = self._alpha(peclet)
 
