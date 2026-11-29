@@ -5,7 +5,25 @@ from fipy.tools import numerix
 
 class _CellToFaceVariable(FaceVariable):
     def __init__(self, var):
-        FaceVariable.__init__(self, mesh=var.mesh, elementshape=var.shape[:-1])
+        """Retain the name of the source field (issue #383).
+
+        >>> from fipy import Grid1D, CellVariable, serialComm
+        >>> mesh = Grid1D(nx=3, communicator=serialComm)
+        >>> var = CellVariable(mesh=mesh, name="temperature", value=1.)
+        >>> [face.name for face in (var.arithmeticFaceValue,
+        ...                         var.harmonicFaceValue,
+        ...                         var.minmodFaceValue)]
+        ['temperature', 'temperature', 'temperature']
+        >>> var.faceValue.name = "face temperature"
+        >>> var.name
+        'temperature'
+        >>> var.faceValue.name
+        'face temperature'
+        >>> CellVariable(mesh=mesh).faceValue.name
+        ''
+        """
+        FaceVariable.__init__(self, mesh=var.mesh, name=var.name,
+                              elementshape=var.shape[:-1])
         self.var = self._requires(var)
 
     def _calcValue(self):
