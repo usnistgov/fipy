@@ -250,6 +250,18 @@ class DistanceVariable(CellVariable):
         Calculates the extension of `extensionVariable` from the zero
         level set.
 
+        An empty local mesh has no values to extend (issue #684).
+
+        >>> from fipy import Grid1D, Grid2D, serialComm
+        >>> for mesh in (Grid1D(nx=0, communicator=serialComm),
+        ...              Grid2D(nx=2, ny=0, communicator=serialComm)):
+        ...     distance = DistanceVariable(mesh=mesh)
+        ...     extension = CellVariable(mesh=mesh)
+        ...     distance.extendVariable(extension)
+        ...     print(extension.value.size)
+        0
+        0
+
         Parameters
         ----------
         extensionVariable : ~fipy.variables.cellVariable.CellVariable
@@ -257,6 +269,9 @@ class DistanceVariable(CellVariable):
         """
 
         dx, shape = self.getLSMshape()
+        if self.mesh.numberOfCells == 0:
+            return
+
         extensionValue = numerix.reshape(extensionVariable.value, shape)
         phi = numerix.reshape(self._value, shape)
 
@@ -290,6 +305,27 @@ class DistanceVariable(CellVariable):
         """
         Calculates the `distanceVariable` as a distance function.
 
+        Empty local meshes, such as those on idle MPI ranks, are
+        a no-op (issue #684).
+
+        >>> from fipy import Grid1D, Grid2D, serialComm
+        >>> for mesh in (Grid1D(nx=0, communicator=serialComm),
+        ...              Grid2D(nx=2, ny=0, communicator=serialComm)):
+        ...     distance = DistanceVariable(mesh=mesh)
+        ...     distance.calcDistanceFunction()
+        ...     print(distance.value.size)
+        0
+        0
+
+        Nonempty meshes still require a zero level set with scikit-fmm.
+
+        >>> mesh = Grid1D(nx=3, communicator=serialComm)
+        >>> distance = DistanceVariable(mesh=mesh, value=1.)
+        >>> distance.calcDistanceFunction() # doctest: +SKFMM +IGNORE_EXCEPTION_DETAIL
+        Traceback (most recent call last):
+        ...
+        ValueError: the array phi contains no zero contour (no zero level set)
+
         Parameters
         ----------
         order : {`1`, `2`}
@@ -297,6 +333,8 @@ class DistanceVariable(CellVariable):
         """
 
         dx, shape = self.getLSMshape()
+        if self.mesh.numberOfCells == 0:
+            return
 
         if LSM_SOLVER == 'lsmlib':
             from pylsmlib import distance
