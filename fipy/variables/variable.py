@@ -111,6 +111,30 @@ class Variable(object):
         >>> from scipy.special import gamma as Gamma # doctest: +SCIPY
         >>> print(type(Gamma(Variable([1.0, 2.0])))) # doctest: +SCIPY +ELLIPSIS
         <class 'fipy.variables.unaryOperatorVariable...unOp'>
+
+        A constant as the first operand must preserve the mesh and the
+        order of the operands (issue #486).
+
+        >>> from fipy import Grid1D, CellVariable, FaceVariable, serialComm
+        >>> mesh = Grid1D(nx=3, communicator=serialComm)
+        >>> v = CellVariable(mesh=mesh, value=[0., 1., 2.])
+        >>> result = numerix.fmax(0.5, v)
+        >>> isinstance(result, CellVariable) and result.mesh is mesh
+        True
+        >>> print(numerix.allclose(result, [0.5, 1., 2.]))
+        True
+        >>> v.setValue([2., 0., 1.])
+        >>> print(numerix.allclose(result, [2., 0.5, 1.]))
+        True
+        >>> result = numerix.subtract(numerix.array([4., 5., 6.]), v)
+        >>> print(numerix.allclose(result, [2., 5., 5.]))
+        True
+        >>> f = FaceVariable(mesh=mesh, value=[0., 1., 2., 3.])
+        >>> result = numerix.fmin(1., f)
+        >>> isinstance(result, FaceVariable) and result.mesh is mesh
+        True
+        >>> print(numerix.allclose(result, [0., 1., 1., 1.]))
+        True
         """
         result = arr
 
@@ -962,6 +986,8 @@ class Variable(object):
             from fipy.variables.constant import _Constant
             if isinstance(self, other._getArithmeticBaseClass()) or isinstance(other, _Constant):
                 return self._getArithmeticBaseClass()
+            elif isinstance(self, _Constant):
+                return other._getArithmeticBaseClass()
             else:
                 return None
         else:
@@ -1073,7 +1099,11 @@ class Variable(object):
                 canInline = False
 
         # obtain a general operator class with the desired base class
-        operatorClass = operatorClass or self._OperatorVariableClass(baseClass)
+        if operatorClass is None:
+            # The chosen base class may belong to the right operand.
+            # Its factory supplies mesh metadata without reversing operands.
+            factory = self if isinstance(self, baseClass) else other
+            operatorClass = factory._OperatorVariableClass(baseClass)
         from fipy.variables import binaryOperatorVariable
         binOp = binaryOperatorVariable._BinaryOperatorVariable(operatorClass)
 
