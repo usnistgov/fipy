@@ -53,6 +53,9 @@ class Matplotlib2DGridContourViewer(AbstractMatplotlib2DViewer):
                                             cmap=cmap, colorbar=colorbar, axes=axes, figaspect=figaspect,
                                             **kwlimits)
 
+        if axes is None:
+            self.axes.set_aspect('equal')
+
         self.levels = levels
 
         self._plot()
@@ -117,6 +120,34 @@ class Matplotlib2DGridContourViewer(AbstractMatplotlib2DViewer):
         return ("""
             >>> viewer.levels = 2  # doctest:+INTERACTIVE
         """ + super()._doctest_extra())
+
+def _testAspect():
+    """
+    Issue #787: a unit in x and y should have the same rendered length,
+    even for a mesh with an extreme aspect ratio.
+
+    >>> from fipy import Grid2D, CellVariable, serialComm
+    >>> from matplotlib import pyplot as plt
+    >>> mesh = Grid2D(nx=10, ny=10, dx=0.01, dy=1.,
+    ...               communicator=serialComm)
+    >>> var = CellVariable(mesh=mesh, value=mesh.cellCenters[1])
+    >>> viewer = Matplotlib2DGridContourViewer(var, colorbar=None)
+    >>> viewer.fig.canvas.draw()
+    >>> origin, x, y = viewer.axes.transData.transform([(0, 0),
+    ...                                                (1, 0), (0, 1)])
+    >>> print(numerix.allclose(x[0] - origin[0], y[1] - origin[1]))
+    True
+    >>> plt.close(viewer.fig)
+
+    Respect the aspect of axes supplied by the caller.
+
+    >>> fig, axes = plt.subplots()
+    >>> viewer = Matplotlib2DGridContourViewer(var, axes=axes,
+    ...                                       colorbar=None)
+    >>> print(axes.get_aspect())
+    auto
+    >>> plt.close(fig)
+    """
 
 def _test():
     from fipy.viewers.viewer import _test2D
