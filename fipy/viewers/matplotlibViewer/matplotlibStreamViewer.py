@@ -12,11 +12,10 @@ class MatplotlibStreamViewer(AbstractMatplotlib2DViewer):
     """Displays a stream plot of a 2D rank-1 `CellVariable` or
     `FaceVariable` object using Matplotlib_
 
-    One issue is that this `Viewer` relies on `scipy.interpolate.griddata`,
-    which interpolates on the convex hull of the data. The results is that
-    streams are plotted across any concavities in the mesh.
+    Interpolation uses `scipy.interpolate.griddata`, with points outside
+    the mesh masked before plotting.
 
-    Another issue is that it does not seem possible to remove the streams
+    One issue is that it does not seem possible to remove the streams
     without calling `cla()`, which means that different set of streams cannot be
     overlaid.
 
@@ -118,6 +117,91 @@ class MatplotlibStreamViewer(AbstractMatplotlib2DViewer):
         # this viewer can only display one variable
         return [vars[0]]
 
+    def _testConcavities(self):
+        """
+        The streamplot interpolation grid must exclude points outside
+        the actual mesh, even inside its convex hull (issue #386).
+
+        >>> from fipy import Grid2D, CellVariable, FaceVariable, serialComm
+        >>> from matplotlib import pyplot as plt
+        >>> from matplotlib.axes import Axes
+        >>> from unittest.mock import patch
+        >>> mesh = (Grid2D(nx=4, ny=8, communicator=serialComm)
+        ...         + (Grid2D(nx=4, ny=4, communicator=serialComm)
+        ...            + ((4.,), (0.,))))
+        >>> for cls in (CellVariable, FaceVariable):
+        ...     var = cls(mesh=mesh, rank=1, value=(1., 1.))
+        ...     fig, axes = plt.subplots()
+        ...     with patch.object(Axes, "streamplot", autospec=True) as plot:
+        ...         viewer = MatplotlibStreamViewer(var, axes=axes)
+        ...         _, x, y, u, v = plot.call_args[0]
+        ...     i = numerix.argmin(abs(x - 6.))
+        ...     j = numerix.argmin(abs(y - 5.))
+        ...     print(bool(numerix.isnan(u[j, i]) and numerix.isnan(v[j, i])))
+        ...     j = numerix.argmin(abs(y - 2.))
+        ...     print(bool(numerix.allclose([u[j, i], v[j, i]], [1., 1.])))
+        ...     plt.close(fig)
+        True
+        True
+        True
+        True
+
+        The mask also preserves holes enclosed by cells.
+
+        >>> mesh = (Grid2D(nx=3, ny=8, communicator=serialComm)
+        ...         + (Grid2D(nx=2, ny=3, communicator=serialComm)
+        ...            + ((3.,), (0.,)))
+        ...         + (Grid2D(nx=2, ny=3, communicator=serialComm)
+        ...            + ((3.,), (5.,)))
+        ...         + (Grid2D(nx=3, ny=8, communicator=serialComm)
+        ...            + ((5.,), (0.,))))
+        >>> x = y = numerix.linspace(0., 8., 101)
+        >>> gx, gy = numerix.meshgrid(x, y, indexing='ij')
+        >>> inside = MatplotlibStreamViewer._insideMesh(mesh, x, y, gx, gy)
+        >>> print(bool(inside[50, 50]))
+        False
+        >>> print(bool(inside[25, 50] and inside[50, 25]
+        ...            and inside[50, 75] and inside[75, 50]))
+        True
+        """
+
+    @staticmethod
+    def _insideMesh(mesh, X, Y, grid_x, grid_y):
+        """Identify grid points inside the union of the mesh cells."""
+        from matplotlib.path import Path
+        from fipy.meshes.uniformGrid2D import UniformGrid2D
+
+        inside = numerix.ones(grid_x.shape, dtype=bool)
+        if isinstance(mesh, UniformGrid2D):
+            return inside
+
+        inside[:] = False
+        coords = numerix.asarray(mesh.vertexCoords).T
+        # Include boundary points despite floating-point roundoff.
+        tol = 16 * numerix.finfo(float).eps * max(
+            abs(coords).max(), X[-1] - X[0], Y[-1] - Y[0])
+        for ids in numerix.MA.asarray(mesh._orderedCellVertexIDs).T:
+            polygon = coords[ids.compressed()]
+            if len(polygon) < 3:
+                continue
+            lower = polygon.min(axis=0) - tol
+            upper = polygon.max(axis=0) + tol
+            i0, i1 = X.searchsorted([lower[0], upper[0]])
+            j0, j1 = Y.searchsorted([lower[1], upper[1]])
+            region = numerix.s_[i0:i1, j0:j1]
+            if inside[region].size == 0 or inside[region].all():
+                continue
+            points = numerix.column_stack((grid_x[region].ravel(),
+                                           grid_y[region].ravel()))
+            # Path's radius is orientation-dependent.
+            offset = polygon - polygon[0]
+            area = numerix.sum(offset[:, 0] * numerix.roll(offset[:, 1], -1)
+                               - offset[:, 1] * numerix.roll(offset[:, 0], -1))
+            radius = 2 * tol if area > 0 else -2 * tol
+            mask = Path(polygon).contains_points(points, radius=radius)
+            inside[region] |= mask.reshape(inside[region].shape)
+        return inside
+
     def _plot(self):
         from scipy.interpolate import griddata
 
@@ -142,6 +226,10 @@ class MatplotlibStreamViewer(AbstractMatplotlib2DViewer):
                      (grid_x, grid_y), method='cubic')
         V = griddata(C.value.T, var.value[1],
                      (grid_x, grid_y), method='cubic')
+
+        inside = self._insideMesh(mesh, X, Y, grid_x, grid_y)
+        U[~inside] = numerix.nan
+        V[~inside] = numerix.nan
 
         lw = self.kwargs["linewidth"]
         if isinstance(lw, (FaceVariable, CellVariable)):
