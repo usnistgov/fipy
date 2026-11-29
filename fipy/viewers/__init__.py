@@ -34,7 +34,7 @@ class DummyViewer(AbstractViewer):
     def plot(self, filename=None):
         pass
 
-def Viewer(vars, title=None, limits={}, FIPY_VIEWER=None, **kwlimits):
+def Viewer(vars, title=None, limits=None, FIPY_VIEWER=None, **kwlimits):
     r"""Generic function for creating a `Viewer`.
 
     The `Viewer` factory will search the module tree and return an instance of
@@ -73,6 +73,9 @@ def Viewer(vars, title=None, limits={}, FIPY_VIEWER=None, **kwlimits):
         (default) value of `None` will autoscale.
     """
     import os
+
+    if limits is None:
+        limits = {}
 
     if type(vars) not in [type([]), type(())]:
         vars = [vars]

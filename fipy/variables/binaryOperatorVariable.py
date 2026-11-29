@@ -61,7 +61,7 @@ def _BinaryOperatorVariable(operatorClass=None):
             else:
                 return self._unit
 
-        def _getRepresentation(self, style="__repr__", argDict={}, id=id, freshen=False):
+        def _getRepresentation(self, style="__repr__", argDict=None, id=id, freshen=False):
             self.id = id
             if (style == "__repr__") and hasattr(self, '_name') and len(self._name) > 0:
                 return self._name

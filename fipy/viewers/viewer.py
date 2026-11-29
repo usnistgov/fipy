@@ -83,9 +83,23 @@ class AbstractViewer(object, metaclass=_MetaViewer):
 
         return [var for var in vars]
 
-    def setLimits(self, limits={}, **kwlimits):
+    def setLimits(self, limits=None, **kwlimits):
         """
         Update the limits.
+
+        Viewer limits are independent and an explicit None is equivalent
+        to omitting the deprecated dictionary (issue #834).
+
+        >>> from fipy import Grid1D, CellVariable, TSVViewer, MultiViewer, serialComm
+        >>> var = CellVariable(mesh=Grid1D(nx=3, communicator=serialComm))
+        >>> a = TSVViewer(var, limits=None, datamin=1)
+        >>> b = TSVViewer(var)
+        >>> a.setLimits(limits=None, datamax=4)
+        >>> MultiViewer((a, b)).setLimits(limits=None, xmin=0)
+        >>> print(sorted(a.limits.items()))
+        [('datamax', 4), ('datamin', 1), ('xmin', 0)]
+        >>> print(sorted(b.limits.items()))
+        [('xmin', 0)]
 
         Parameters
         ----------
@@ -98,7 +112,8 @@ class AbstractViewer(object, metaclass=_MetaViewer):
             (default) value of `None` will autoscale.
 
         """
-        self.limits.update(limits)
+        if limits is not None:
+            self.limits.update(limits)
         self.limits.update(kwlimits)
 
     def _getLimit(self, keys, default=None):

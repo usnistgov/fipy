@@ -19,8 +19,9 @@ class MultiViewer(AbstractViewer):
             viewers = [viewers]
         self.viewers = viewers
 
-    def setLimits(self, limits={}, **kwlimits):
-        kwlimits.update(limits)
+    def setLimits(self, limits=None, **kwlimits):
+        if limits is not None:
+            kwlimits.update(limits)
         for viewer in self.viewers:
             viewer.setLimits(**kwlimits)
 

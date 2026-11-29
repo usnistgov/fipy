@@ -11,7 +11,7 @@ class Matplotlib2DGridViewer(AbstractMatplotlib2DViewer):
     .. _Matplotlib: http://matplotlib.sourceforge.net/
     """
 
-    def __init__(self, vars, title=None, limits={}, cmap=None, colorbar='vertical', axes=None, figaspect='auto', **kwlimits):
+    def __init__(self, vars, title=None, limits=None, cmap=None, colorbar='vertical', axes=None, figaspect='auto', **kwlimits):
         """Creates a `Matplotlib2DGridViewer`.
 
         Parameters
@@ -37,7 +37,8 @@ class Matplotlib2DGridViewer(AbstractMatplotlib2DViewer):
             ratio. If arg is `auto`, the aspect ratio will be determined from
             the Variable's mesh.
         """
-        kwlimits.update(limits)
+        if limits is not None:
+            kwlimits.update(limits)
         AbstractMatplotlib2DViewer.__init__(self, vars=vars, title=title,
                                             cmap=cmap, colorbar=colorbar, axes=axes, figaspect=figaspect,
                                             **kwlimits)

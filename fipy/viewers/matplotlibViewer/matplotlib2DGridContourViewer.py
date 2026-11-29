@@ -15,7 +15,7 @@ class Matplotlib2DGridContourViewer(AbstractMatplotlib2DViewer):
     .. _Matplotlib: http://matplotlib.sourceforge.net/
     """
 
-    def __init__(self, vars, title=None, limits={}, cmap=None, colorbar='vertical', axes=None, levels=None, figaspect='auto', **kwlimits):
+    def __init__(self, vars, title=None, limits=None, cmap=None, colorbar='vertical', axes=None, levels=None, figaspect='auto', **kwlimits):
         """Creates a `Matplotlib2DViewer`.
 
         Parameters
@@ -48,7 +48,8 @@ class Matplotlib2DGridContourViewer(AbstractMatplotlib2DViewer):
             ratio. If `auto`, the aspect ratio will be determined from
             the *vars*'s mesh.
         """
-        kwlimits.update(limits)
+        if limits is not None:
+            kwlimits.update(limits)
         AbstractMatplotlib2DViewer.__init__(self, vars=vars, title=title,
                                             cmap=cmap, colorbar=colorbar, axes=axes, figaspect=figaspect,
                                             **kwlimits)

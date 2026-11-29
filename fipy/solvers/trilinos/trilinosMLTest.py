@@ -19,7 +19,7 @@ class TrilinosMLTest(TrilinosSolver):
     information about what ML preconditioner settings will work best.
     """
 
-    def __init__(self, tolerance="default", iterations=5, MLOptions={}, testUnsupported=False):
+    def __init__(self, tolerance="default", iterations=5, MLOptions=None, testUnsupported=False):
         """
         For detailed information on the possible parameters for ML, see
         https://trilinos.github.io/ml.html
@@ -43,7 +43,7 @@ class TrilinosMLTest(TrilinosSolver):
         TrilinosSolver.__init__(self, tolerance=tolerance,
                                 iterations=iterations)
 
-        self.MLOptions = MLOptions
+        self.MLOptions = {} if MLOptions is None else MLOptions.copy()
         if "output" not in self.MLOptions:
             self.MLOptions["output"] = 0
 

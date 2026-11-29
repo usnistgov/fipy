@@ -5,7 +5,7 @@ __all__ = ["VTKViewer", "VTKCellViewer", "VTKFaceViewer"]
 from fipy.viewers.vtkViewer.vtkCellViewer import VTKCellViewer
 from fipy.viewers.vtkViewer.vtkFaceViewer import VTKFaceViewer
 
-def VTKViewer(vars, title=None, limits={}, **kwlimits):
+def VTKViewer(vars, title=None, limits=None, **kwlimits):
     """Generic function for creating a `VTKViewer`.
 
     The `VTKViewer` factory will search the module tree and return an
@@ -27,7 +27,8 @@ def VTKViewer(vars, title=None, limits={}, **kwlimits):
     if type(vars) not in [type([]), type(())]:
         vars = [vars]
 
-    kwlimits.update(limits)
+    if limits is not None:
+        kwlimits.update(limits)
 
     try:
         return VTKCellViewer(vars=vars, title=title, **kwlimits)

@@ -16,7 +16,7 @@ class MatplotlibVectorViewer(AbstractMatplotlib2DViewer):
 
     """
 
-    def __init__(self, vars, title=None, scale=None, sparsity=None, log=False, limits={}, axes=None, figaspect='auto', **kwlimits):
+    def __init__(self, vars, title=None, scale=None, sparsity=None, log=False, limits=None, axes=None, figaspect='auto', **kwlimits):
         """Creates a `Matplotlib2DViewer`.
 
         Parameters
@@ -44,7 +44,8 @@ class MatplotlibVectorViewer(AbstractMatplotlib2DViewer):
             ratio. If arg is `auto`, the aspect ratio will be determined from
             the Variable's mesh.
         """
-        kwlimits.update(limits)
+        if limits is not None:
+            kwlimits.update(limits)
         AbstractMatplotlib2DViewer.__init__(self, vars=vars, title=title, axes=axes, figaspect=figaspect, **kwlimits)
 
         self.quiver(sparsity=sparsity, scale=scale)

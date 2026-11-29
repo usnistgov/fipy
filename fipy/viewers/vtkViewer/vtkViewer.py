@@ -40,7 +40,7 @@ register_skipper(flag="PYVISTA",
 class VTKViewer(AbstractViewer):
     """Renders :class:`~fipy.variables.meshVariable.MeshVariable` data in VTK format
     """
-    def __init__(self, vars, title=None, limits={}, **kwlimits):
+    def __init__(self, vars, title=None, limits=None, **kwlimits):
         """Creates a `VTKViewer`
 
         Parameters
@@ -55,7 +55,8 @@ class VTKViewer(AbstractViewer):
             displayed range of data. Any limit set to
             a (default) value of `None` will autoscale.
         """
-        kwlimits.update(limits)
+        if limits is not None:
+            kwlimits.update(limits)
         AbstractViewer.__init__(self, vars=vars, title=title, **kwlimits)
 
         mesh = self.vars[0].mesh

@@ -58,7 +58,10 @@ def _OperatorVariableClass(baseClass=object):
             return (Variable._isCached(self)
                     or (len(self.subscribedVariables) > 1 and not self._cacheNever))
 
-        def _getCstring(self, argDict={}, id="", freshen=False):
+        def _getCstring(self, argDict=None, id="", freshen=False):
+            if argDict is None:
+                argDict = {}
+
             if self.canInline: # and not self._isCached():
                 s = self._getRepresentation(style="C", argDict=argDict, id=id, freshen=freshen)
             else:
@@ -68,7 +71,7 @@ def _OperatorVariableClass(baseClass=object):
 
             return s
 
-        def _getRepresentation(self, style="__repr__", argDict={}, id=id, freshen=False):
+        def _getRepresentation(self, style="__repr__", argDict=None, id=id, freshen=False):
             """
 
             Parameters
@@ -76,6 +79,9 @@ def _OperatorVariableClass(baseClass=object):
             style : {'__repr__', 'name', 'TeX', 'C'}
                desired formatting for representation
             """
+            if argDict is None:
+                argDict = {}
+
             if isinstance(self.op, numerix.ufunc):
                 return "%s(%s)" % (self.op.__name__, ", ".join([self.__var(i, style, argDict, id, freshen)
                                                                for i in range(len(self.var))]))

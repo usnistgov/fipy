@@ -8,7 +8,7 @@ from fipy.viewers.matplotlibViewer.matplotlib2DViewer import *
 from fipy.viewers.matplotlibViewer.matplotlibVectorViewer import *
 from fipy.viewers.matplotlibViewer.matplotlibStreamViewer import *
 
-def MatplotlibViewer(vars, title=None, limits={}, cmap=None, colorbar='vertical', axes=None, **kwlimits):
+def MatplotlibViewer(vars, title=None, limits=None, cmap=None, colorbar='vertical', axes=None, **kwlimits):
     """Generic function for creating a `MatplotlibViewer`.
 
     The `MatplotlibViewer` factory will search the module tree and return an
@@ -97,7 +97,8 @@ def MatplotlibViewer(vars, title=None, limits={}, cmap=None, colorbar='vertical'
     if type(vars) not in [type([]), type(())]:
         vars = [vars]
 
-    kwlimits.update(limits)
+    if limits is not None:
+        kwlimits.update(limits)
 
     from fipy.viewers import MeshDimensionError
     from fipy.viewers.matplotlibViewer import (Matplotlib1DViewer,

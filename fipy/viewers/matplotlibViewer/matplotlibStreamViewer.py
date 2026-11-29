@@ -24,7 +24,7 @@ class MatplotlibStreamViewer(AbstractMatplotlib2DViewer):
 
     """
 
-    def __init__(self, vars, title=None, log=False, limits={}, axes=None, figaspect='auto',
+    def __init__(self, vars, title=None, log=False, limits=None, axes=None, figaspect='auto',
                  density=1, linewidth=None, color=None, cmap=None, norm=None, arrowsize=1,
                  arrowstyle='-|>', minlength=0.1,
                  **kwlimits):
@@ -82,7 +82,8 @@ class MatplotlibStreamViewer(AbstractMatplotlib2DViewer):
               Minimum length of streamline in axes coordinates.
 
         """
-        kwlimits.update(limits)
+        if limits is not None:
+            kwlimits.update(limits)
         AbstractMatplotlib2DViewer.__init__(self, vars=vars, title=title, axes=axes, figaspect=figaspect, **kwlimits)
 
         self.log = log

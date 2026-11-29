@@ -361,7 +361,7 @@ class Variable(object):
                 return '[i + j * ni + k * ni * nj]'
 
 
-    def _getCstring(self, argDict={}, id="", freshen=None):
+    def _getCstring(self, argDict=None, id="", freshen=None):
          """
          Generate the string and dictionary to be used in inline
 
@@ -380,6 +380,28 @@ class Variable(object):
              >>> (Variable(1) * Variable((1, 2, 3)))._getCstring(argDict={})
              '(var0 * var1[i])'
 
+         Omitting the output dictionary must not retain arrays across calls
+         (issue #834).
+
+             >>> import gc, weakref
+             >>> def arrayReference():
+             ...     var = Variable(numerix.arange(10))
+             ...     ref = weakref.ref(var.value)
+             ...     var._getCstring(id="temporary")
+             ...     return ref
+             >>> ref = arrayReference()
+             >>> _ = gc.collect()
+             >>> ref() is None
+             True
+
+         A caller-supplied dictionary still collects all arguments.
+
+             >>> args = {}
+             >>> (Variable(2) * Variable(3))._getCstring(argDict=args)
+             '(var0 * var1)'
+             >>> sorted(args.items())
+             [('var0', 2), ('var1', 3)]
+
          freshen is ignored
 
          Testing when a cell variable multiplies an array that has a
@@ -396,6 +418,9 @@ class Variable(object):
          True
 
          """
+
+         if argDict is None:
+             argDict = {}
 
          identifier = 'var%s' % (id)
 

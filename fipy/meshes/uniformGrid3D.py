@@ -31,13 +31,16 @@ class UniformGrid3D(UniformGrid):
     Faces: XY faces numbered first, then XZ faces, then YZ faces. Within each subcategory, it is numbered in the usual way.
     """
     def __init__(self, dx = 1., dy = 1., dz = 1., nx = 1, ny = 1, nz = 1,
-                 origin = [[0], [0], [0]], overlap=2, communicator=parallelComm,
+                 origin = None, overlap=2, communicator=parallelComm,
                  _RepresentationClass=_Grid3DRepresentation,
                  _TopologyClass=_Grid3DTopology):
 
         super(UniformGrid3D, self).__init__(communicator=communicator,
                                             _RepresentationClass=_RepresentationClass,
                                             _TopologyClass=_TopologyClass)
+
+        if origin is None:
+            origin = [[0], [0], [0]]
 
         builder = _UniformGrid3DBuilder()
 

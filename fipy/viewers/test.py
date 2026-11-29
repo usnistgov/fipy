@@ -15,6 +15,7 @@ def _suite():
         ),
                                    docTestModuleNames = (
         'tsvViewer',
+        'viewer',
         ), base = __name__)
 
 if __name__ == '__main__':

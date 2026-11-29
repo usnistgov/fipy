@@ -12,7 +12,7 @@ class Matplotlib1DViewer(AbstractMatplotlibViewer):
     .. _Matplotlib: http://matplotlib.sourceforge.net/
     """
 
-    def __init__(self, vars, title=None, xlog=False, ylog=False, limits={}, legend='upper left', axes=None, **kwlimits):
+    def __init__(self, vars, title=None, xlog=False, ylog=False, limits=None, legend='upper left', axes=None, **kwlimits):
         """
 
         Parameters
@@ -37,7 +37,8 @@ class Matplotlib1DViewer(AbstractMatplotlibViewer):
             if not `None`, `vars` will be plotted into this
             :ref:`Matplotlib` :class:`~matplotlib.axes.Axes` object
         """
-        kwlimits.update(limits)
+        if limits is not None:
+            kwlimits.update(limits)
         AbstractMatplotlibViewer.__init__(self, vars=vars, title=title, axes=axes, **kwlimits)
 
         if xlog and ylog:
