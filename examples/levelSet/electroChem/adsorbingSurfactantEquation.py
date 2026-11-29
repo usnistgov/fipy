@@ -76,6 +76,25 @@ class AdsorbingSurfactantEquation(object):
     ...                  numerix.array((0, 0, answer, 0, 0))))
     1
 
+    With consumption alone, backward Euler gives
+    :math:`\theta^{n+1}=\theta^n/(1+k^-\Delta t)`.
+    Different time steps must yield different coverages (issue #690).
+
+    >>> surfactantVar = SurfactantVariable(value=(0, 0, 0.6, 0, 0),
+    ...                                    distanceVar=distanceVar)
+    >>> eqn = AdsorbingSurfactantEquation(surfactantVar=surfactantVar,
+    ...                                   distanceVar=distanceVar,
+    ...                                   bulkVar=0., rateConstant=0.,
+    ...                                   consumptionCoeff=2.)
+    >>> answer = 0.6
+    >>> for dt in (0.25, 0.5):
+    ...     eqn.solve(surfactantVar, dt=dt)
+    ...     answer /= 1. + 2. * dt
+    ...     print(numerix.allclose(surfactantVar.interfaceVar,
+    ...                            (0, 0, answer, 0, 0)))
+    True
+    True
+
     The following test case is for two surfactant variables. One has more
     surface affinity than the other.
 
@@ -280,7 +299,7 @@ class AdsorbingSurfactantEquation(object):
         self.eq += ImplicitSourceTerm(spMaxCoeff) - scMaxCoeff - 1e-40
 
         if consumptionCoeff is not None:
-            self.eq += ImplicitSourceTerm(consumptionCoeff)
+            self.eq += ImplicitSourceTerm(self.dt * consumptionCoeff)
 
     def solve(self, var, boundaryConditions=(), solver=None, dt=None):
         """Builds and solves the `AdsorbingSurfactantEquation`'s linear system once.
