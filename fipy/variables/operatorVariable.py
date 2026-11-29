@@ -142,7 +142,9 @@ def _OperatorVariableClass(baseClass=object):
                 if ins.opname == 'UNARY_CONVERT':
                     # Removed in Python 3
                     stack.append("`" + stack.pop() + "`")
-                elif ins.opname == 'BINARY_SUBSCR':
+                elif (ins.opname == 'BINARY_SUBSCR'
+                      or (ins.opname == 'BINARY_OP' and ins.argrepr == '[]')):
+                    # Subscription moved to BINARY_OP in Python 3.14.
                     stack.append(stack.pop(-2) + "[" + str(stack.pop()) + "]")
                 elif ins.opname == 'RETURN_VALUE':
                     s = stack.pop()
@@ -160,11 +162,13 @@ def _OperatorVariableClass(baseClass=object):
                 elif ins.opname == 'LOAD_GLOBAL':
                     # Changed in Python 3.11
                     stack.append(ins.argval)
-                elif ins.opname == 'LOAD_FAST':
+                elif ins.opname in ('LOAD_FAST', 'LOAD_FAST_BORROW'):
+                    # Borrowed fast-local loads are new in Python 3.14.
                     stack.append(self.__var(ins.arg, style=style, argDict=argDict, id=id, freshen=freshen))
-                elif ins.opname == 'LOAD_FAST_LOAD_FAST':
-                    # New in Python 3.13
-                    for arg in range(len(self.var)):
+                elif ins.opname in ('LOAD_FAST_LOAD_FAST',
+                                    'LOAD_FAST_BORROW_LOAD_FAST_BORROW'):
+                    # Python 3.13 and 3.14 pack two local indices in arg.
+                    for arg in (ins.arg >> 4, ins.arg & 15):
                         stack.append(self.__var(arg, style=style, argDict=argDict, id=id, freshen=freshen))
                 elif ins.opname in ['CALL_FUNCTION', 'CALL_METHOD']:
                     # Removed in Python 3.11
@@ -312,6 +316,18 @@ def _testBinOp(self):
 
         >>> (v1 / v2 - v3 * v4 + v1 * v4)._getRepresentation(style='C', id="")
         '(((var000[i] / var001[i]) - (var010[i] * var011[i])) + (var10[i] * var11[i]))'
+
+    Python 3.14 uses borrowed fast-local loads in unary and binary
+    expressions. They must preserve operand order.
+
+        >>> a = Variable(value=2., name="a")
+        >>> b = Variable(value=3., name="b")
+        >>> (a - b).name
+        '(a - b)'
+        >>> (-a).name
+        '-a'
+        >>> (b - a).name
+        '(b - a)'
 
     Test that the representation of indexing works correctly
 
