@@ -35,6 +35,44 @@ class _FaceGradVariable(FaceVariable):
     True
 
     """
+    def __reduce__(self):
+        """Serialize a snapshot as a plain FaceVariable (issue #691).
+
+        >>> import pickle
+        >>> from fipy import Grid3D, CellVariable, dump, serialComm
+        >>> mesh = Grid3D(nx=2, ny=3, nz=2, communicator=serialComm)
+        >>> phi = CellVariable(mesh=mesh, value=mesh.x * mesh.y)
+        >>> gradient = phi.faceGrad
+        >>> gradient.name = "E"
+        >>> fd, filename = dump.write({"E": gradient}, extension=".gz",
+        ...                           communicator=serialComm)
+        >>> restored = dump.read(filename, fd, communicator=serialComm)["E"]
+        >>> type(restored) is FaceVariable
+        True
+        >>> restored.name == gradient.name and restored.unit == gradient.unit
+        True
+        >>> restored.shape == gradient.shape
+        True
+        >>> print(numerix.allclose(restored.value, gradient.value))
+        True
+        >>> phi.setValue(0.)
+        >>> print(numerix.allclose(restored.value, gradient.value))
+        False
+
+        Preserve the element shape for gradients of vector fields, too.
+
+        >>> v = CellVariable(mesh=mesh, rank=1,
+        ...                  value=(mesh.x, mesh.y, mesh.z))
+        >>> gradient = v.faceGrad
+        >>> restored = pickle.loads(pickle.dumps(gradient))
+        >>> restored.elementshape == gradient.elementshape
+        True
+        >>> print(numerix.allclose(restored.value, gradient.value))
+        True
+        """
+        return (FaceVariable, (self.mesh, self.name, self.globalValue,
+                               self.rank, self.elementshape, self.unit))
+
     def __init__(self, var):
         FaceVariable.__init__(self, mesh=var.mesh, elementshape=(var.mesh.dim,) + var.shape[:-1])
         self.var = self._requires(var)
