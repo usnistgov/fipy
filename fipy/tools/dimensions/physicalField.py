@@ -151,9 +151,14 @@ class PhysicalField(object):
             unit = _unity
 ##             unit = _findUnit("")
 
-        self.value = numerix.array(value)
+        if MA.is_masked(value):
+            self.value = MA.array(value)
+        else:
+            self.value = numerix.array(value)
         self._unit = unit
         if array is not None:
+            if MA.is_masked(self.value):
+                array = MA.array(array, copy=False)
             array[:] = self.value
             self.value = array
 

@@ -644,6 +644,8 @@ class Variable(object):
                 or isinstance(value, list)):
                 value = PF(value=value, unit=unit, array=array)
             elif array is not None:
+                if numerix.MA.is_masked(value):
+                    array = numerix.MA.array(array, copy=False)
                 array[:] = value
                 value = array
             elif type(value) not in (type(None), type(numerix.array(1)), type(numerix.MA.array(1))):
@@ -689,11 +691,80 @@ class Variable(object):
                 ....
             ValueError: shape mismatch: objects cannot be broadcast to a single shape
 
+        Preserve the mask when assigning values (issue #888), including
+        conditional assignments and subsequent unmasking.
+
+            >>> a = Variable((10., 20., 30.))
+            >>> values = numerix.MA.array([1., 2., 3.], mask=[0, 1, 0])
+            >>> a.setValue(values)
+            >>> print(numerix.MA.getmaskarray(a.value).tolist())
+            [False, True, False]
+            >>> a.setValue(numerix.MA.array([4., 5., 6.], mask=[1, 0, 0]),
+            ...            where=(True, False, True))
+            >>> print(numerix.MA.getmaskarray(a.value).tolist())
+            [True, True, False]
+            >>> a.setValue(7., where=(False, True, False))
+            >>> print(numerix.MA.getmaskarray(a.value).tolist())
+            [True, False, False]
+            >>> print(a.value.compressed().tolist())
+            [7.0, 6.0]
+
+        A mesh variable allocates its own storage, which must retain
+        masks as well.
+
+            >>> from fipy import Grid1D, CellVariable, FaceVariable, serialComm
+            >>> mesh = Grid1D(nx=3, communicator=serialComm)
+            >>> cell = CellVariable(mesh=mesh, value=values)
+            >>> print(numerix.MA.getmaskarray(cell.value).tolist())
+            [False, True, False]
+            >>> face = FaceVariable(mesh=mesh, value=0.)
+            >>> face.setValue(numerix.MA.array([1., 2., 3., 4.],
+            ...                               mask=[0, 1, 0, 1]))
+            >>> print(numerix.MA.getmaskarray(face.value).tolist())
+            [False, True, False, True]
+
+        Masked values with physical units retain their masks when units
+        are converted during assignment.
+
+            >>> a = Variable(value=values, unit="m")
+            >>> print(numerix.MA.getmaskarray(a.numericValue).tolist())
+            [False, True, False]
+            >>> a.setValue(numerix.MA.array([400., 500., 600.], mask=[1, 0, 0]),
+            ...            unit="cm", where=(True, False, True))
+            >>> print(numerix.MA.getmaskarray(a.numericValue).tolist())
+            [True, True, False]
+            >>> print(a.numericValue.compressed().tolist())
+            [6.0]
+            >>> a.setValue(7., unit="m", where=(False, True, False))
+            >>> print(a.numericValue.compressed().tolist())
+            [7.0, 6.0]
+
         """
         if where is not None:
-            tmp = numerix.empty(numerix.getShape(where), self.dtype)
-            tmp[:] = value
-            tmp = numerix.where(where, tmp, self.value)
+            incoming = value.value if isinstance(value, Variable) else value
+            current = self.value
+            incomingArray = (incoming.value
+                             if isinstance(incoming, physicalField.PhysicalField)
+                             else incoming)
+            currentArray = (current.value
+                            if isinstance(current, physicalField.PhysicalField)
+                            else current)
+            if (numerix.MA.isMaskedArray(incomingArray)
+                or numerix.MA.isMaskedArray(currentArray)):
+                if isinstance(current, physicalField.PhysicalField):
+                    incoming = self._makeValue(incoming, unit=unit)
+                    incomingArray = current._inMyUnits(incoming).value
+                    unit = current.unit
+                elif isinstance(incoming, physicalField.PhysicalField):
+                    incomingArray = incoming.numericValue
+
+                tmp = numerix.MA.empty(numerix.getShape(where), self.dtype)
+                tmp[:] = incomingArray
+                tmp = numerix.MA.where(where, tmp, currentArray)
+            else:
+                tmp = numerix.empty(numerix.getShape(where), self.dtype)
+                tmp[:] = value
+                tmp = numerix.where(where, tmp, current)
         else:
             if hasattr(value, 'copy'):
                 tmp = value.copy()
@@ -701,6 +772,18 @@ class Variable(object):
                 tmp = value
 
         value = self._makeValue(value=tmp, unit=unit, array=None)
+
+        # Assigning a MaskedArray to ndarray storage discards its mask.
+        valueArray = (value.value
+                      if isinstance(value, physicalField.PhysicalField)
+                      else value)
+        if numerix.MA.is_masked(valueArray):
+            if isinstance(self._value, physicalField.PhysicalField):
+                self._value.value = numerix.MA.array(self._value.value, copy=False)
+            else:
+                self._value = numerix.MA.array(self._value, copy=False)
+                if isinstance(value, physicalField.PhysicalField):
+                    value = value.numericValue
 
         self._value[...] = value
 
