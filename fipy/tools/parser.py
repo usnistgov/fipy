@@ -12,6 +12,27 @@ def parse(larg, action = None, type = None, default = None):
     be ignored. See the documentation for `optparse` for more
     details. Returns the argument value.
 
+    Only options with the requested name should be passed to optparse.
+    In particular, importing FiPy must not consume pytest's
+    `--cache-clear` option (issue #895).
+
+    >>> from unittest.mock import patch
+    >>> with patch.object(sys, 'argv', ['script.py', '--cache-clear']):
+    ...     print(parse('--cache', action='store_true', default=False))
+    False
+    >>> with patch.object(sys, 'argv', ['--cache', '--foreign=--cache']):
+    ...     print(parse('--cache', action='store_true', default=False))
+    False
+    >>> with patch.object(sys, 'argv', ['script.py', '--cache-clear', '--cache']):
+    ...     print(parse('--cache', action='store_true', default=False))
+    True
+    >>> with patch.object(sys, 'argv', ['script.py', '--', '--cache']):
+    ...     print(parse('--cache', action='store_true', default=False))
+    False
+    >>> with patch.object(sys, 'argv', ['script.py', '--steps=12', '--steps-extra=9']):
+    ...     print(parse('--steps', type='int', default=0))
+    12
+
     Parameters
     ----------
     larg : str
@@ -35,8 +56,10 @@ def parse(larg, action = None, type = None, default = None):
 ##    optparse.make_option('-i', '--inline', action = 'store_true', dest = 'inline', default = False)])
 
     sysargs = []
-    for arg in sys.argv:
-        if larg in arg:
+    for arg in sys.argv[1:]:
+        if arg == '--':
+            break
+        if arg.split('=', 1)[0] == larg:
             sysargs.append(arg)
 
     (options, args) = tmpparser.parse_args(sysargs)
