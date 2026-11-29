@@ -71,7 +71,8 @@ To start, some parameters are declared.
 >>> if __name__ == '__main__':
 ...     sweeps = 300
 ... else:
-...     sweeps = 5
+...     # Run one extra sweep to ensure the reference check uses a snapshot.
+...     sweeps = 6
 
 Build the mesh.
 
@@ -288,6 +289,13 @@ we allow it to iterate longer to drive to a more demanding tolerance.
 ...     yVelocity.setValue(yVelocity - pressureCorrection.grad[1] / \
 ...                                                ap * mesh.cellVolumes)
 ... 
+...     # The reference values below describe the fifth sweep, not the
+...     # converged solution reached when running the full example.
+...     if sweep == 4:
+...         referenceValues = (pressure.globalValue[..., -1].copy(),
+...                            xVelocity.globalValue[..., -1].copy(),
+...                            yVelocity.globalValue[..., -1].copy())
+...
 ...     if __name__ == '__main__':
 ...         if sweep%10 == 0:
 ...             print('sweep:', sweep, ', x residual:', xres, \
@@ -302,13 +310,16 @@ we allow it to iterate longer to drive to a more demanding tolerance.
    :align: center
    :alt: flow field for moving lid problem
 
-Test values in the last cell.
+Check the values in the last cell after exactly five sweeps, even when
+the example continues to run for 300 sweeps (issue #671).
 
->>> print(numerix.allclose(pressure.globalValue[..., -1], 162.790867927)) #doctest: +NOT_PYAMGX_SOLVER
+>>> if __name__ == '__main__':
+...     print('Reference checks after five sweeps:')
+>>> print(numerix.allclose(referenceValues[0], 162.790867927)) #doctest: +NOT_PYAMGX_SOLVER
 1
->>> print(numerix.allclose(xVelocity.globalValue[..., -1], 0.265072740929)) #doctest: +NOT_PYAMGX_SOLVER
+>>> print(numerix.allclose(referenceValues[1], 0.265072740929)) #doctest: +NOT_PYAMGX_SOLVER
 1
->>> print(numerix.allclose(yVelocity.globalValue[..., -1], -0.150290488304)) #doctest: +NOT_PYAMGX_SOLVER
+>>> print(numerix.allclose(referenceValues[2], -0.150290488304)) #doctest: +NOT_PYAMGX_SOLVER
 1
 
 .. .. bibmissing:: /refs.bib
