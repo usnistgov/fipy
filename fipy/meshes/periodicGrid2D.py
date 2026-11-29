@@ -10,8 +10,18 @@ from fipy.meshes.nonUniformGrid2D import NonUniformGrid2D
 __all__ = ["PeriodicGrid2D", "PeriodicGrid2DLeftRight", "PeriodicGrid2DTopBottom"]
 
 class _BasePeriodicGrid2D(NonUniformGrid2D):
-    def __init__(self, dx = 1., dy = 1., nx = None, ny = None, overlap=2, communicator=parallelComm, *args, **kwargs):
+    def __init__(self, dx = 1., dy = 1., nx = None, ny = None, overlap=2, communicator=parallelComm, *args, origin=None, **kwargs):
         super(_BasePeriodicGrid2D, self).__init__(dx = dx, dy = dy, nx = nx, ny = ny, overlap=overlap, communicator=communicator, *args, **kwargs)
+        if origin is not None:
+            from fipy.meshes.mesh2D import Mesh2D
+            scale = self.scale['length']
+            Mesh2D.__init__(self, self.vertexCoords + origin,
+                            self.faceVertexIDs, self.cellFaceIDs,
+                            communicator=communicator,
+                            _RepresentationClass=type(self.representation),
+                            _TopologyClass=type(self.topology))
+            self.scale = scale
+        self.args['origin'] = origin
         self._nonPeriodicCellVertexIDs = super(_BasePeriodicGrid2D, self)._cellVertexIDs
         self._orderedCellVertexIDs_data = super(_BasePeriodicGrid2D, self)._orderedCellVertexIDs
         self._nonPeriodicCellFaceIDs = numerix.array(super(_BasePeriodicGrid2D, self).cellFaceIDs)
@@ -35,13 +45,35 @@ class _BasePeriodicGrid2D(NonUniformGrid2D):
         True
         >>> print(CellVariable(mesh=m, value=m.cellCenters[0]))
         [-0.5  0.5 -0.5  0.5]
+
+        Translated periodic grids must preserve their geometry and
+        periodic connectivity when pickled (issue #358).
+
+        >>> import pickle
+        >>> for cls in (PeriodicGrid2D, PeriodicGrid2DLeftRight,
+        ...             PeriodicGrid2DTopBottom):
+        ...     mesh = cls(nx=3, ny=2, dx=(1., 2., 3.), dy=0.5,
+        ...                communicator=serialComm)
+        ...     mesh = mesh + ((2.,), (3.,)) + ((-0.5,), (1.,))
+        ...     var = CellVariable(mesh=mesh, value=mesh.x)
+        ...     restored = pickle.loads(pickle.dumps(var))
+        ...     print(numerix.allclose(restored.mesh.cellCenters, mesh.cellCenters)
+        ...           and numerix.allclose(restored.mesh.cellVolumes, mesh.cellVolumes)
+        ...           and numerix.allequal(restored.mesh.faceCellIDs.filled(-1),
+        ...                                mesh.faceCellIDs.filled(-1))
+        ...           and numerix.allclose(restored.mesh._cellDistances,
+        ...                                mesh._cellDistances)
+        ...           and numerix.allclose(restored.value, var.value))
+        True
+        True
+        True
         """
-        newCoords = self.vertexCoords + vector
-        newmesh = self.__class__(**self.args)
-        from fipy.meshes.mesh2D import Mesh2D
-        Mesh2D.__init__(newmesh, newCoords, self.faceVertexIDs, self._nonPeriodicCellFaceIDs, communicator=self.communicator)
-        newmesh._makePeriodic()
-        return newmesh
+        args = self.args.copy()
+        origin = args.get('origin')
+        args['origin'] = numerix.array(vector)
+        if origin is not None:
+            args['origin'] = origin + args['origin']
+        return self.__class__(communicator=self.communicator, **args)
 
 class PeriodicGrid2D(_BasePeriodicGrid2D):
     """
