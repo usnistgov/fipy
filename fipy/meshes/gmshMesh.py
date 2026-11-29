@@ -553,24 +553,23 @@ class MSHFile(GmshFile):
         Gets all data between $[title] and $End[title], writes
         it out to its own file.
         """
-        newF, newPath = tempfile.mkstemp(title, text=True)
-        newF = os.fdopen(newF, 'w')
+        fd, newPath = tempfile.mkstemp(title, text=True)
         try:
-            self._seekForHeader(title)
-        except Exception as e:
-            newF.close()
+            with os.fdopen(fd, 'w') as newF:
+                self._seekForHeader(title)
+                # Extract the actual data within the section.
+                for line in self.fileobj:
+                    if ("$End%s" % title) in line:
+                        break
+                    newF.write(line)
+                else:
+                    raise GmshException("Missing $End%s header" % title)
+        except Exception:
             os.unlink(newPath)
             raise
+        finally:
+            self.fileobj.seek(0)
 
-        # extract the actual data within section
-        while True:
-            line = self.fileobj.readline()
-            if ("$End%s" % title) not in line:
-                newF.write(line)
-            else: break
-
-        self.fileobj.seek(0)
-        newF.close()
         return newPath
 
     def _seekForHeader(self, title):
@@ -704,6 +703,72 @@ class MSHFile(GmshFile):
 
         return [orderingToFace(o) for o in faceOrderings]
 
+    def _testReadCleanup(self):
+        r"""
+        A parse failure must close section files before unlinking them
+        (issue #884). Simulate Windows' restriction on unlinking open
+        files, without requiring a Gmsh installation.
+
+        >>> from pathlib import Path
+        >>> from unittest.mock import patch
+        >>> import builtins
+        >>> realOpen = builtins.open
+        >>> realUnlink = os.unlink
+        >>> realMkstemp = tempfile.mkstemp
+        >>> def readMesh(contents):
+        ...     paths, handles = [], []
+        ...     def mkstemp(*args, **kwargs):
+        ...         fd, path = realMkstemp(*args, **kwargs)
+        ...         paths.append(path)
+        ...         return fd, path
+        ...     def trackedOpen(path, *args, **kwargs):
+        ...         handle = realOpen(path, *args, **kwargs)
+        ...         if path in paths:
+        ...             handles.append(handle)
+        ...         return handle
+        ...     def checkedUnlink(path, *args, **kwargs):
+        ...         if any(f.name == path and not f.closed for f in handles):
+        ...             raise PermissionError("file still open")
+        ...         return realUnlink(path, *args, **kwargs)
+        ...     with tempfile.TemporaryDirectory() as directory:
+        ...         path = Path(directory) / "mesh.msh"
+        ...         path.write_text(contents)
+        ...         mesh = MSHFile(str(path), dimensions=2,
+        ...                        communicator=serialComm)
+        ...         try:
+        ...             with patch.object(tempfile, "mkstemp", mkstemp), patch.object(builtins, "open", trackedOpen), patch.object(os, "unlink", checkedUnlink):
+        ...                 try:
+        ...                     mesh.read()
+        ...                 except Exception as exc:
+        ...                     outcome = type(exc).__name__
+        ...                 else:
+        ...                     outcome = "ok"
+        ...             return outcome, all(f.closed for f in handles), not any(os.path.exists(p) for p in paths)
+        ...         finally:
+        ...             mesh.close()
+        ...             for handle in handles:
+        ...                 handle.close()
+        ...             for path in paths:
+        ...                 if os.path.exists(path):
+        ...                     realUnlink(path)
+        >>> header = "$MeshFormat\n2.2 0 8\n$EndMeshFormat\n"
+        >>> nodes = "$Nodes\n3\n1 0 0 0\n2 1 0 0\n3 0 1 0\n$EndNodes\n"
+        >>> elements = "$Elements\n1\n1 2 0 1 2 3\n$EndElements\n"
+        >>> readMesh(header + nodes + elements)
+        ('ok', True, True)
+        >>> readMesh(header + nodes + elements.replace("1 2 0 1 2 3", "1 2"))
+        ('IndexError', True, True)
+        >>> readMesh(header + nodes)
+        ('EOFError', True, True)
+        >>> readMesh(header + nodes.replace("1 0 0 0", "1 invalid 0 0") + elements)
+        ('ValueError', True, True)
+        >>> names = "$PhysicalNames\n1\ninvalid\n$EndPhysicalNames\n"
+        >>> readMesh(header + nodes + elements + names)
+        ('ValueError', True, True)
+        >>> readMesh(header + nodes + elements.replace("$EndElements\n", ""))
+        ('GmshException', True, True)
+        """
+
     def read(self):
         """
         0. Build `cellsToVertices`
@@ -722,31 +787,30 @@ class MSHFile(GmshFile):
                 `cellGlobalIDMap`, `ghostCellGlobalIDMap`.
         """
         self.version, self.fileType, self.dataSize = self._getMetaData()
-        self.nodesPath = self._isolateData("Nodes")
-        self.elemsPath = self._isolateData("Elements")
+        self.nodesPath = self.elemsPath = self.namesPath = None
         try:
-            self.namesPath = self._isolateData("PhysicalNames")
-        except EOFError as e:
-            self.namesPath = None
+            self.nodesPath = self._isolateData("Nodes")
+            self.elemsPath = self._isolateData("Elements")
+            try:
+                self.namesPath = self._isolateData("PhysicalNames")
+            except EOFError:
+                pass
 
-        try:
             if self.dimensions is None:
-                nodesFile = open(self.nodesPath, 'r')
-                nodesFile.readline() # skip number of nodes
+                with open(self.nodesPath, 'r') as nodesFile:
+                    nodesFile.readline() # skip number of nodes
 
-                # We assume we have a 2D file unless we find a node
-                # with a non-zero Z coordinate
-                self.dimensions = 2
-                for node in nodesFile:
-                    line   = node.split()
+                    # We assume we have a 2D file unless we find a node
+                    # with a non-zero Z coordinate
+                    self.dimensions = 2
+                    for node in nodesFile:
+                        line   = node.split()
 
-                    newVert = [float(x) for x in line]
+                        newVert = [float(x) for x in line]
 
-                    if newVert[2] != 0.0:
-                        self.dimensions = 3
-                        break
-
-                nodesFile.close()
+                        if newVert[2] != 0.0:
+                            self.dimensions = 3
+                            break
 
             self.coordDimensions = self.coordDimensions or self.dimensions
 
@@ -855,10 +919,9 @@ class MSHFile(GmshFile):
             self.physicalNames = self._parseNamesFile()
 
         finally:
-            os.unlink(self.nodesPath)
-            os.unlink(self.elemsPath)
-            if self.namesPath is not None:
-                os.unlink(self.namesPath)
+            for path in (self.nodesPath, self.elemsPath, self.namesPath):
+                if path is not None:
+                    os.unlink(path)
 
         # convert lists of cell vertices to a properly oriented masked array
         maxVerts = max([len(v) for v in cellsToVertIDs])
@@ -1019,25 +1082,23 @@ class MSHFile(GmshFile):
         # establish map. This works because allVerts is a sorted set.
         vertGIDtoIdx[allVerts] = numerix.arange(len(allVerts))
 
-        nodesFile = open(self.nodesPath, 'r')
-        nodesFile.readline() # skip number of nodes
+        with open(self.nodesPath, 'r') as nodesFile:
+            nodesFile.readline() # skip number of nodes
 
-        # now we walk through node file with a sorted unique list of vertices
-        # in hand. When we encounter 0th element in `allVerts`, save it
-        # to `vertexCoords` then pop its ID off `allVerts`.
-        for node in nodesFile:
-            line   = node.split()
-            nodeID = int(line[0])
+            # now we walk through node file with a sorted unique list of vertices
+            # in hand. When we encounter 0th element in `allVerts`, save it
+            # to `vertexCoords` then pop its ID off `allVerts`.
+            for node in nodesFile:
+                line   = node.split()
+                nodeID = int(line[0])
 
-            if nodeID == allVerts[nodeCount]:
-                newVert = [float(x) for x in line[1:self.coordDimensions+1]]
-                vertexCoords[nodeCount,:] = numerix.array(newVert)
-                nodeCount += 1
+                if nodeID == allVerts[nodeCount]:
+                    newVert = [float(x) for x in line[1:self.coordDimensions+1]]
+                    vertexCoords[nodeCount,:] = numerix.array(newVert)
+                    nodeCount += 1
 
-            if len(allVerts) == nodeCount:
-                break
-
-        nodesFile.close()
+                if len(allVerts) == nodeCount:
+                    break
 
         # transpose for FiPy
         transCoords = vertexCoords.swapaxes(0, 1)
@@ -1081,62 +1142,60 @@ class MSHFile(GmshFile):
         faceOffset = -1 # this will be subtracted from gmsh ID to obtain global ID
         pid = self.communicator.procID + 1
 
-        elemsFile = open(self.elemsPath, 'r')
+        with open(self.elemsPath, 'r') as elemsFile:
 
-        elemsFile.readline() # skip number of elements
-        for el in elemsFile:
-            currLineInts = [int(x) for x in el.split()]
-            elemType     = currLineInts[1]
+            elemsFile.readline() # skip number of elements
+            for el in elemsFile:
+                currLineInts = [int(x) for x in el.split()]
+                elemType     = currLineInts[1]
 
-            if elemType in list(self.numFacesPerCell.keys()):
-                # element is a cell
+                if elemType in list(self.numFacesPerCell.keys()):
+                    # element is a cell
 
-                (cellOffset,
-                 tags,
-                 physicalEntity,
-                 geometricalEntity) = _parseTags(offset=cellOffset,
-                                                 currLineInts=currLineInts)
-                currLineInts[0] -= cellOffset
+                    (cellOffset,
+                     tags,
+                     physicalEntity,
+                     geometricalEntity) = _parseTags(offset=cellOffset,
+                                                     currLineInts=currLineInts)
+                    currLineInts[0] -= cellOffset
 
-                if len(tags) > 0:
-                    # next item is a count
-                    if tags[0] != len(tags) - 1:
-                        warnings.warn("Partition count %d does not agree with number of remaining tags %d." % (tags[0], len(tags) - 1),
-                                      SyntaxWarning, stacklevel=2)
-                    tags = tags[1:]
+                    if len(tags) > 0:
+                        # next item is a count
+                        if tags[0] != len(tags) - 1:
+                            warnings.warn("Partition count %d does not agree with number of remaining tags %d." % (tags[0], len(tags) - 1),
+                                          SyntaxWarning, stacklevel=2)
+                        tags = tags[1:]
 
-                if self.communicator.Nproc > 1:
-                    for tag in tags:
-                        if -tag == pid:
-                            # if we're collecting ghost cells and this is our ghost cell
-                            ghostsData.add(currLine=currLineInts, elType=elemType,
-                                           physicalEntity=physicalEntity,
-                                           geometricalEntity=geometricalEntity)
-                        elif tag == pid:
-                            # el is in this processor's partition or we collect all cells
-                            cellsData.add(currLine=currLineInts, elType=elemType,
-                                          physicalEntity=physicalEntity,
-                                          geometricalEntity=geometricalEntity)
-                else:
-                    # we collect all cells
-                    cellsData.add(currLine=currLineInts, elType=elemType,
+                    if self.communicator.Nproc > 1:
+                        for tag in tags:
+                            if -tag == pid:
+                                # if we're collecting ghost cells and this is our ghost cell
+                                ghostsData.add(currLine=currLineInts, elType=elemType,
+                                               physicalEntity=physicalEntity,
+                                               geometricalEntity=geometricalEntity)
+                            elif tag == pid:
+                                # el is in this processor's partition or we collect all cells
+                                cellsData.add(currLine=currLineInts, elType=elemType,
+                                              physicalEntity=physicalEntity,
+                                              geometricalEntity=geometricalEntity)
+                    else:
+                        # we collect all cells
+                        cellsData.add(currLine=currLineInts, elType=elemType,
+                                      physicalEntity=physicalEntity,
+                                      geometricalEntity=geometricalEntity)
+                elif elemType in list(self.numVertsPerFace.keys()):
+                    # element is a face
+
+                    (faceOffset,
+                     tags,
+                     physicalEntity,
+                     geometricalEntity) = _parseTags(offset=faceOffset,
+                                                     currLineInts=currLineInts)
+                    currLineInts[0] -= faceOffset
+
+                    facesData.add(currLine=currLineInts, elType=elemType,
                                   physicalEntity=physicalEntity,
                                   geometricalEntity=geometricalEntity)
-            elif elemType in list(self.numVertsPerFace.keys()):
-                # element is a face
-
-                (faceOffset,
-                 tags,
-                 physicalEntity,
-                 geometricalEntity) = _parseTags(offset=faceOffset,
-                                                 currLineInts=currLineInts)
-                currLineInts[0] -= faceOffset
-
-                facesData.add(currLine=currLineInts, elType=elemType,
-                              physicalEntity=physicalEntity,
-                              geometricalEntity=geometricalEntity)
-
-        elemsFile.close()
 
         return cellsData, ghostsData, facesData
 
@@ -1149,24 +1208,22 @@ class MSHFile(GmshFile):
             3: dict()
         }
         if self.namesPath is not None:
-            namesFile = open(self.namesPath, 'r')
+            with open(self.namesPath, 'r') as namesFile:
 
-            namesFile.readline() # skip number of elements
-            for nm in namesFile:
-                nm = nm.split()
-                if self.version > 2.0:
-                    dim = [int(nm.pop(0))]
-                else:
-                    # Gmsh format prior to 2.1 did not unambiguously tie
-                    # physical names to physical entities of different dimensions
-                    # http://article.gmane.org/gmane.comp.cad.gmsh.general/1601
-                    dim = [0, 1, 2, 3]
-                num = int(nm.pop(0))
-                name = " ".join(nm)[1:-1]
-                for d in dim:
-                    physicalNames[d][name] = int(num)
-
-            namesFile.close()
+                namesFile.readline() # skip number of elements
+                for nm in namesFile:
+                    nm = nm.split()
+                    if self.version > 2.0:
+                        dim = [int(nm.pop(0))]
+                    else:
+                        # Gmsh format prior to 2.1 did not unambiguously tie
+                        # physical names to physical entities of different dimensions
+                        # http://article.gmane.org/gmane.comp.cad.gmsh.general/1601
+                        dim = [0, 1, 2, 3]
+                    num = int(nm.pop(0))
+                    name = " ".join(nm)[1:-1]
+                    for d in dim:
+                        physicalNames[d][name] = int(num)
 
         return physicalNames
 
