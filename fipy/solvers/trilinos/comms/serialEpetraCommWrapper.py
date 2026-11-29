@@ -13,4 +13,9 @@ class SerialEpetraCommWrapper(EpetraCommWrapper):
         return 1
 
     def Norm2(self, vec):
+        from fipy.variables.coupledCellVariable import _CoupledCellVariable
+
+        if isinstance(vec, _CoupledCellVariable):
+            return numerix.L2norm(vec)
+
         return numerix.L2norm(numerix.asarray(vec))

@@ -652,8 +652,15 @@ def L2norm(arr):
 
     Parameters
     ----------
-    arr : ndarray
+    arr : ndarray or _CoupledCellVariable
+        For a coupled cell variable, compute the global norm over owned
+        cells, excluding ghost cells.
     """
+    from fipy.variables.coupledCellVariable import _CoupledCellVariable
+
+    if isinstance(arr, _CoupledCellVariable):
+        return arr._norm2()
+
     return sqrt(add.reduce(arr**2))
 
 def LINFnorm(arr):

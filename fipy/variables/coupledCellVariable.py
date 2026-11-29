@@ -87,6 +87,32 @@ class _CoupledCellVariable(object):
 
         return numerix.array(self.value, dtype=dtype, copy=copy)
 
+    def _norm2(self):
+        """Compute the norm over owned cells, excluding overlapping ghosts.
+
+        Issue #1127: the cached RHS of a coupled equation must support
+        both the numerix norm and the mesh communicator's norm.
+
+        >>> from fipy import (Grid1D, CellVariable, TransientTerm,
+        ...                   DiffusionTerm, parallelComm)
+        >>> mesh = Grid1D(nx=12)
+        >>> a = CellVariable(mesh=mesh, value=1.)
+        >>> b = CellVariable(mesh=mesh, value=2.)
+        >>> eq = ((TransientTerm(var=a) == DiffusionTerm(var=a) + 1)
+        ...       & (TransientTerm(var=b) == DiffusionTerm(var=b) + 2))
+        >>> eq.cacheRHSvector()
+        >>> eq.solve(dt=1.)
+        >>> expected = numerix.sqrt(12 * (2.**2 + 4.**2))
+        >>> print(numerix.allclose(numerix.L2norm(eq.RHSvector), expected))
+        True
+        >>> print(numerix.allclose(parallelComm.Norm2(eq.RHSvector), expected))
+        True
+        """
+        ids = self.mesh._localNonOverlappingCellIDs
+        squared = sum(numerix.sum(abs(var.numericValue[..., ids])**2)
+                      for var in self.vars)
+        return numerix.sqrt(self.mesh.communicator.sum(squared))
+
     def __neg__(self):
         return _CoupledCellVariable([-var for var in self.vars])
 

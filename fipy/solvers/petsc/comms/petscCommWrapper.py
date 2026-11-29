@@ -59,4 +59,9 @@ class PETScCommWrapper(CommWrapper):
         return self.petsc4py_comm.tompi4py()
         
     def Norm2(self, vec):
+        from fipy.variables.coupledCellVariable import _CoupledCellVariable
+
+        if isinstance(vec, _CoupledCellVariable):
+            return numerix.L2norm(vec)
+
         return vec.norm(norm_type=1)
