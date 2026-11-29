@@ -60,5 +60,6 @@ def OffsetSparseMatrix(SparseMatrix,
     OffsetSparseMatrixClass.varIndex = varIndex
     OffsetSparseMatrixClass.equationIndex = equationIndex
     OffsetSparseMatrixClass.offsetRange = (numberOfVariables, numberOfEquations)
+    OffsetSparseMatrixClass._baseMatrixClass = SparseMatrix
 
     return OffsetSparseMatrixClass

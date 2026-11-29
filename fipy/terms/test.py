@@ -9,6 +9,7 @@ def _suite():
             'cellTerm',
             'abstractDiffusionTerm',
             'diffusionTerm',
+            'explicitDiffusionTerm',
             'term',
             'abstractConvectionTerm',
             'transientTerm',
