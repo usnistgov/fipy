@@ -344,6 +344,29 @@ class DiffusionTerm(DiffusionTermNoCorrection):
         """
         pass
 
+    def _testAnisotropicDiffusionConvergence(self):
+        r"""
+        For a smooth periodic wave and a constant diffusion tensor with
+        off-diagonal terms, halving the grid spacing should reduce the
+        RMS error in the diffusion operator by about a factor of four.
+
+        >>> import numpy as np
+        >>> from fipy import CellVariable, PeriodicGrid2D
+        >>> tensor = np.array([[0.75, 0.31], [0.31, 1.4]])
+        >>> waveVector = 2 * np.pi * np.array([1., 2.])
+        >>> def rmsError(n):  # doctest: +SERIAL
+        ...     mesh = PeriodicGrid2D(nx=n, ny=n, dx=1. / n, dy=1. / n)
+        ...     wave = np.cos(waveVector @ np.asarray(mesh.cellCenters) + 0.29)
+        ...     var = CellVariable(mesh=mesh, value=wave)
+        ...     term = DiffusionTerm(coeff=(tensor,))
+        ...     residual = np.asarray(term.justResidualVector(var=var))
+        ...     exact = -(waveVector @ tensor @ waveVector) * wave
+        ...     return np.sqrt(np.mean((residual / mesh.cellVolumes - exact)**2))
+        >>> coarse, medium, fine = [rmsError(n) for n in (24, 48, 96)]  # doctest: +SERIAL
+        >>> print(medium < coarse / 3.8 and fine < medium / 3.8)  # doctest: +SERIAL
+        True
+        """
+
 
 
 def _test():
