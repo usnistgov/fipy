@@ -134,6 +134,38 @@ class Variable(object):
 
         return result
 
+    def __array_function__(self, func, types, args, kwargs):
+        """
+        Dispatch supported NumPy functions (such as :func:`numpy.dot`) to
+        :mod:`~fipy.tools.numerix`.
+
+        >>> from fipy import Grid1D, FaceVariable
+        >>> import numpy as np
+        >>> mesh = Grid1D(nx=4)
+        >>> n = mesh.faceNormals
+        >>> a = FaceVariable(mesh=mesh, rank=1, value=2.)
+        >>> print(numerix.allclose(np.dot(n, a), a.rdot(n)))
+        True
+        >>> print(numerix.allclose(np.dot(a, n), a.dot(n)))
+        True
+        """
+        if not all(issubclass(t, (Variable, numerix.NUMERIX.ndarray)) for t in types):
+            return NotImplemented
+
+        if func is numerix.NUMERIX.dot:
+            def _bind_dot_args(a, b, out=None):
+                return a, b, out
+
+            a, b, out = _bind_dot_args(*args, **kwargs)
+            if out is not None:
+                return NotImplemented
+            return numerix.dot(a, b)
+
+        if hasattr(func, "_implementation"):
+            return func._implementation(*args, **kwargs)
+
+        return NotImplemented
+
     def __array__(self, dtype=None, copy=None):
         """
         Attempt to convert the `Variable` to a numerix `array` object
@@ -1110,6 +1142,26 @@ class Variable(object):
 
     __rmul__ = __mul__
 
+    def __matmul__(self, other):
+        """Return ``self.dot(other)``.
+
+        >>> a = Variable(value=[[1., 2.], [3., 4.]])
+        >>> b = numerix.array([[5., 6.], [7., 8.]])
+        >>> print(a @ b)
+        [ 26.  44.]
+        """
+        return self.dot(other)
+
+    def __rmatmul__(self, other):
+        """Return ``self.rdot(other)``.
+
+        >>> a = Variable(value=[[1., 2.], [3., 4.]])
+        >>> b = numerix.array([[5., 6.], [7., 8.]])
+        >>> print(b @ a)
+        [ 26.  44.]
+        """
+        return self.rdot(other)
+
     def __mod__(self, other):
         return self._BinaryOperatorVariable(lambda a, b: numerix.fmod(a, b), other)
 
@@ -1374,12 +1426,37 @@ class Variable(object):
                                            canInline=False)
 
     def dot(self, other, opShape=None, operatorClass=None, axis=0):
+        from fipy.variables.meshVariable import MeshVariable
+        if isinstance(other, MeshVariable):
+            return other.rdot(self, opShape=opShape, operatorClass=operatorClass)
         if not isinstance(other, Variable):
             from fipy.variables.constant import _Constant
             other = _Constant(value=other)
         if opShape is None:
             opShape = self._broadcastShape(other)
         return self._BinaryOperatorVariable(lambda a, b: numerix.dot(a, b, axis=axis),
+                                            other,
+                                            opShape=opShape[:axis]+opShape[axis+1:],
+                                            operatorClass=operatorClass,
+                                            canInline=False)
+
+    def rdot(self, other, opShape=None, operatorClass=None, axis=0):
+        """Return the dot product of ``other`` with ``self``.
+
+        >>> a = Variable(value=[[1., 2.], [3., 4.]])
+        >>> b = numerix.array([[5., 6.], [7., 8.]])
+        >>> print(a.rdot(b))
+        [ 26.  44.]
+        """
+        from fipy.variables.meshVariable import MeshVariable
+        if isinstance(other, MeshVariable):
+            return other.dot(self, opShape=opShape, operatorClass=operatorClass)
+        if not isinstance(other, Variable):
+            from fipy.variables.constant import _Constant
+            other = _Constant(value=other)
+        if opShape is None:
+            opShape = self._broadcastShape(other)
+        return self._BinaryOperatorVariable(lambda a, b: numerix.dot(b, a, axis=axis),
                                             other,
                                             opShape=opShape[:axis]+opShape[axis+1:],
                                             operatorClass=operatorClass,

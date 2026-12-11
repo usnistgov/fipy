@@ -701,6 +701,64 @@ def _testDot(self):
       [[46 61]
        [76 91]]]] (2, 2, 2, 2, 6)
 
+    Test :func:`numpy.dot` and ``@`` between NumPy arrays and :class:`MeshVariable`
+    objects (see https://github.com/usnistgov/fipy/issues/962).
+
+    >>> import numpy as np
+    >>> n = mesh.faceNormals
+    >>> fv = FaceVariable(mesh=mesh, rank=1, value=2.)
+    >>> np_nfv = np.dot(n, fv)
+    >>> mat_nfv = n @ fv
+    >>> isinstance(np_nfv, FaceVariable)
+    True
+    >>> isinstance(mat_nfv, FaceVariable)
+    True
+    >>> print(numerix.allclose(np_nfv, fv.rdot(n)))
+    True
+    >>> print(numerix.allclose(mat_nfv, fv.rdot(n)))
+    True
+    >>> print(numerix.allclose(np.dot(fv, n), fv.dot(n)))
+    True
+    >>> print(numerix.allclose(fv @ n, fv.dot(n)))
+    True
+    >>> print(numerix.allclose(np.dot(a=n, b=fv), fv.rdot(n)))
+    True
+    >>> fv.setValue(3.)
+    >>> print(numerix.allclose(np_nfv, fv.rdot(n)))
+    True
+    >>> print(numerix.allclose(mat_nfv, fv.rdot(n)))
+    True
+
+    Non-commutative tensor contraction preserves operand order with arrays on
+    the left:
+
+    >>> P(np.dot(v1.value, t22))
+    [21 26] (2, 6)
+    >>> P(v1.value @ t22)
+    [21 26] (2, 6)
+    >>> P(np.dot(t21.value, v1))
+    [13 23] (2, 6)
+    >>> P(t21.value @ v1)
+    [13 23] (2, 6)
+
+    Plain :class:`~fipy.variables.variable.Variable` objects also work on the
+    left of a :class:`MeshVariable`:
+
+    >>> v_const = Variable(value=[2, 3])
+    >>> P(v_const.dot(t22))
+    [21 26] (2, 6)
+    >>> P(np.dot(v_const, t22))
+    [21 26] (2, 6)
+    >>> P(v_const @ t22)
+    [21 26] (2, 6)
+
+    Passing ``out`` to :func:`numpy.dot` is not supported:
+
+    >>> np.dot(n, fv, out=np.empty(fv.shape[-1])) # doctest: +ELLIPSIS
+    Traceback (most recent call last):
+        ...
+    TypeError: no implementation found for 'numpy.dot' ...
+
     """
     pass
 
