@@ -388,7 +388,7 @@ def dot(a1, a2, axis=0):
     ## and numpy arrays now have a dot() method too!!!!
 
     def isNumpy(aa):
-        return type(aa) in (type(MA.array(0)), type(NUMERIX.array(0)))
+        return isinstance(aa, NUMERIX.ndarray)
 
     if hasattr(a1, 'dot') and not isNumpy(a1):
         return a1.dot(a2)
