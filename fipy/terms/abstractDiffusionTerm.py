@@ -468,7 +468,8 @@ class _AbstractDiffusionTerm(_UnaryTerm):
             if len(coeff) > 1:
                 mesh = var.mesh
                 unconstrainedVar = var + 0
-                gradients = unconstrainedVar.grad.harmonicFaceValue.dot(self._getRotationTensor(mesh))
+                # gradient components can have either sign, so a harmonic mean is not appropriate
+                gradients = unconstrainedVar.grad.arithmeticFaceValue.dot(self._getRotationTensor(mesh))
                 from fipy.variables.addOverFacesVariable import _AddOverFacesVariable
                 self.anisotropySource = _AddOverFacesVariable(gradients[1:].dot(coeff[1:])) * mesh.cellVolumes
 
