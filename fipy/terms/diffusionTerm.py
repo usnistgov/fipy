@@ -272,6 +272,32 @@ class DiffusionTerm(DiffusionTermNoCorrection):
         ...                        0.70710678,   0.70710678,  -1.41421356]]))
         True
 
+        Test that anisotropic diffusion with off-diagonal coefficients
+        converges at second order.  For constant :math:`\mathsf{D}`,
+
+        .. math::
+
+           \nabla\cdot\left[\mathsf{D}\cdot\nabla\cos(\vec{k}\cdot\vec{x} + \theta)\right]
+           = -(\vec{k}\cdot\mathsf{D}\cdot\vec{k})\cos(\vec{k}\cdot\vec{x} + \theta)
+
+        >>> from fipy.meshes import PeriodicGrid2D
+        >>> from fipy.tools import serialComm
+        >>> D = numerix.array([[0.75, 0.31], [0.31, 1.4]])
+        >>> k = 2 * numerix.pi * numerix.array([1., 2.])
+        >>> def rmsError(n):
+        ...     mesh = PeriodicGrid2D(nx=n, ny=n, dx=1./n, dy=1./n,
+        ...                           communicator=serialComm)
+        ...     x, y = mesh.cellCenters.value
+        ...     wave = numerix.cos(k[0] * x + k[1] * y + 0.29)
+        ...     var = CellVariable(mesh=mesh, value=wave)
+        ...     eq = DiffusionTerm(coeff=[D]) == 0.
+        ...     rate = eq.justResidualVector(var=var) / mesh.cellVolumes
+        ...     exact = -k.dot(D).dot(k) * wave
+        ...     return numerix.sqrt(numerix.average((rate - exact)**2))
+        >>> order = numerix.log2(rmsError(20) / rmsError(40))
+        >>> print(numerix.allclose(order, 2., atol=0.1))
+        True
+
         Negate the term.
 
         >>> -DiffusionTerm(coeff=[1.])
